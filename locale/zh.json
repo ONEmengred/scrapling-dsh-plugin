@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Scrapling 网页抓取",
+    "description": "先调用 scrapling_health 检查环境，再调用 scrapling_fetch 通过 HTTP 或 JavaScript 浏览器抓取公开网页。CSS/XPath 可提取文本、HTML 或 Markdown；JSON 模式直接解析 JSON 响应正文。需在 Python 3.10+ 环境安装 Scrapling 依赖；浏览器模式需要 Chromium。结果有大小限制，截断会明确标记。请遵守网站条款和 robots 规则；不绕过身份验证或访问控制。"
+  }
+}
