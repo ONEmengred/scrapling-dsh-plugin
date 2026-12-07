@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Scrapling web scraping",
+    "description": "Use scrapling_health to check setup, then scrapling_fetch to fetch public web pages with HTTP or a JavaScript browser. CSS/XPath can extract text, HTML, or Markdown; JSON mode parses a JSON response body directly. Install Scrapling requirements in Python 3.10+; browser modes require Chromium. Results are bounded and marked when truncated. Respect site terms and robots rules; no authentication or access-control bypass."
+  }
+}
