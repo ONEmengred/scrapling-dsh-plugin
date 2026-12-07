@@ -1,0 +1,10 @@
+- insert:
+    - id: scrapling-dsh
+      name: '@local/scrapling-dsh'
+      config:
+        pythonExecutable: python
+        tempDirectory: ''
+        browserDirectory: ''
+        timeoutMs: 30000
+        maxChars: 20000
+        maxItems: 50
