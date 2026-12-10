@@ -1,26 +1,15 @@
-# Python environments and browser downloads
+__pycache__/
+*.py[cod]
 .venv/
 venv/
 browser-cache/
-tmp/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Package/build output
 node_modules/
+.dsh/
 dist/
-build/
-*.egg-info/
-
-# Local configuration, secrets, and logs
+*.tgz
 .env
 .env.*
-!.env.example
-*.log
-
-# OS files
-.DS_Store
-Thumbs.db
+*.pem
+*.key
+credentials.json
+secrets.json

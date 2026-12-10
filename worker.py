@@ -227,6 +227,20 @@ def extract(response, request):
         result["data"] = None if limited is _OMIT else limited
         result["truncated"] = title_cut or cut
     else:
+        from platform_extract import analyze_platform
+        analysis = analyze_platform(response_text(response), request["url"], safe_url(response.url), response.status)
+        if analysis:
+            result["platform"] = {key: analysis[key] for key in ("name", "state", "reason")}
+            if analysis["state"] != "content":
+                result["ok"] = False
+                result["error"] = {"code": "PLATFORM_" + analysis["state"].upper(), "message": analysis["reason"]}
+            if request["format"] in ("text", "markdown") and not (request.get("css") or request.get("xpath")):
+                data = analysis["data"]
+                limited, cut = bounded_json(data, budget, request["maxItems"])
+                result.update(data={} if limited is _OMIT else limited, matchedCount=1 if data and analysis["state"] == "content" else 0, truncated=title_cut or cut)
+                if response.status >= 400:
+                    result["error"] = {"code": "HTTP_ERROR", "message": f"Server returned HTTP {response.status}."}
+                return result
         try:
             if request.get("css"):
                 nodes = response.css(request["css"])
