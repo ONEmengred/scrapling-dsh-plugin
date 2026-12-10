@@ -9,6 +9,7 @@ A DeepSeek Harness Host bundle providing bounded HTTP and Chromium-backed page f
 - Recognizes public article/post/video-description pages from WeChat, Weibo, Zhihu, Xiaohongshu and Douyin, and product pages from Taobao/Tmall and JD. Platform results include a state and only count as content when target content is attributable to the requested URL.
 - Parses only the response already returned by the fetcher, including supported embedded JSON and JSON-LD. It does not execute page-provided JavaScript, call secondary APIs, download video, transcribe media, persist a browser session, authenticate, solve CAPTCHAs, or bypass access controls.
 - HTTP 200, metadata, recommendations, login forms, verification pages and application shells are not successful target-content results. Inspect `platform.state`; only `content` denotes content extracted by the adapter.
+- Douyin can use a rendered video-caption heading when embedded video data is absent. It requires a matching target canonical/OG identity, one `h1`, and agreement with the page title. Metadata alone is insufficient. Xiaohongshu business error `300031` stays unavailable; it does not prove that a note was deleted.
 - Output size and item count are bounded. Check `truncated` when interpreting fields.
 
 Respect each site's terms and robots policy. Requests, headers and proxy values may appear in tool arguments or conversation history; do not put secrets in them.
@@ -60,7 +61,7 @@ The values above are tool-call shapes, not shell commands. Browser-only wait opt
 
 Platform adapters and offline fixtures do not guarantee live access. The maintained evidence record distinguishes prior network results from new release validation, includes exact native-tool URLs and arguments, and treats login/challenge/shell responses as blockers rather than successes: [docs/platform-verification.md](docs/platform-verification.md).
 
-On 2026-12-10, the installed bundle was 0.2.0 and enabled/active, but native health and all seven native fetch calls failed with `WORKER_FAILED` (worker exit 2), without HTTP status, final URL or content. An independent fresh-process health check passed; that is diagnostic evidence only. DSH requires a restart after replacing an already loaded package. Fresh native health and platform-content verification remain blocked until that restart and repeat validation. Icon/detail/theme rendering and bilingual runtime display have not been visually verified.
+The earlier 0.2.0 `WORKER_FAILED` observations are historical. After the user restarted DSH, native health and seven native fetches ran at the tool level: WeChat, Weibo and Zhihu returned target content; Xiaohongshu, Douyin, Taobao and JD remained blocked or lacked target content. Version 0.2.1 reran only Xiaohongshu and Douyin after installation through `plugin_manager` (`application: applied`, `warnings: []`). The Douyin browser call returned the matching video ID and actual caption with `ok: true`, `platform.state: content` and `source: douyin-dom`; Xiaohongshu still returned business error `300031`, `ok: false` and empty data. Exact arguments and complete responses are in the evidence record. The other five platforms were not rerun for 0.2.1. Icon/detail/theme rendering and bilingual runtime display have not been visually verified.
 
 ## Development and release checks
 

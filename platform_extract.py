@@ -228,6 +228,16 @@ def extract_fields(name, soup, url, requested_url):
             identities.add(clean(content.get("data-note-id")))
         if data["id"] and data["id"] in identities and content:
             data.update(title=first_text(soup, "#detail-title"), author=first_text(soup, ".author-wrapper .username"), text=content.get_text("\n", strip=True), source="xiaohongshu-dom")
+    elif name == "douyin":
+        # The public video page can render its full caption in a semantic
+        # heading even when the streamed aweme object is null. Bind that DOM
+        # fallback to the target canonical URL, a unique heading and the title.
+        headings = soup.select("h1")
+        if data["id"] and data["id"] in page_identities(name, soup, url) and len(headings) == 1:
+            caption = headings[0].get_text("", strip=False).strip()
+            page_caption = re.sub(r"\s*[-–—]\s*抖音\s*$", "", first_text(soup, "title"))
+            if caption and re.sub(r"\s+", "", caption) == re.sub(r"\s+", "", page_caption):
+                data.update(text=caption, source="douyin-dom")
     elif name in ("taobao", "jd"):
         from product_extract import amount
         if data["id"] and data["id"] in page_identities(name, soup, url):
@@ -362,6 +372,8 @@ def analyze_platform(html, requested_url, final_url, status):
         state, reason = "challenge", "The response is a verification page; no content was obtained."
     elif status >= 400 or re.search(r'/(?:404|website-login/error)(?:/|$)', parsed.path) or re.search(r'笔记不存在|内容已删除|内容不存在|页面不存在|当前内容无法展示|当前笔记暂时无法浏览', short_text):
         state, reason = "unavailable", "The requested content is unavailable in this response."
+        if name == "xiaohongshu" and parse_qs(parsed.query).get("error_code") == ["300031"]:
+            reason = "Xiaohongshu returned business error 300031 without the target note. This response does not establish that the note was deleted or that its body was parsed."
     if state:
         data = {}
     if not state:

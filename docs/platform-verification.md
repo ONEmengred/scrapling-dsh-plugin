@@ -40,7 +40,63 @@ For all seven calls, HTTP status, final URL, `platform.state` and content fields
 
 A separate, fresh Node process imported the installed entry point with the configured local interpreter and browser directory. Its worker health returned `ok: true`, Python `3.12.14`, Scrapling `0.5.2`, and `browserAvailable: true`. This independent diagnostic is not a native DSH tool success or a platform-content test. It suggests a Host module/runtime mismatch; a cached worker path from the earlier installation is a hypothesis, not a confirmed cause.
 
-The installed DSH documentation states that replacing a loaded package requires a restart to load a fresh JavaScript module generation. Restart DSH, run native `scrapling_health`, then repeat these exact calls and append the resulting status/final URL, platform state and attributable fields. Until that happens, fresh 0.2.0 native validation remains blocked. Do not attempt login, CAPTCHA solving, signature bypass, secondary API requests, or browser refusal bypass.
+The installed DSH documentation states that replacing a loaded package requires a restart to load a fresh JavaScript module generation. At the time of the failures above, fresh 0.2.0 native validation was blocked pending restart. The later restart and focused observations below supersede that pending state. Do not attempt login, CAPTCHA solving, signature bypass, secondary API requests, or browser refusal bypass.
+
+## Later 0.2.0 restart and focused diagnosis (2026-12-10, Asia/Shanghai)
+
+After the user confirmed restarting DSH, native health passed and seven direct native fetches produced responses. WeChat, Weibo and Zhihu returned attributable target content; Xiaohongshu remained `unavailable` with business error 300031, Douyin HTTP mode returned `shell_only`, Taobao required login, and JD returned a shell. These are later observations, not reruns for 0.2.1.
+
+A subsequent focused native browser call to the original Douyin target returned HTTP 200 and `metadata_only` in 0.2.0. An explicit HTML/XPath diagnosis found exactly one `h1` containing the actual video caption, plus a canonical URL for target `7650540226531717595`; the streamed `aweme` value was null. The missing rendered-DOM branch, rather than the script scan limit, explains this observed omission. The diagnostic call was:
+
+```json
+{"url":"https://www.douyin.com/video/7650540226531717595","mode":"browser","format":"html","xpath":"//h1 | //script[@type='application/ld+json' and not(contains(.,'BreadcrumbList'))]","maxChars":18000,"maxItems":20,"timeoutMs":20000,"waitMs":1500}
+```
+
+The returned caption was “科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网”. The selected response had `matchedCount: 1` and `truncated: false`. This is native DOM diagnostic evidence; it was not yet a structured content-success result from the updated adapter. Xiaohongshu browser mode still returned `/404?…error_code=300031`, no target note body, and `ok: false`.
+
+## 0.2.1 focused validation (2026-12-10, Asia/Shanghai)
+
+The fix requires a matching target canonical/OG identity, a unique `h1`, and caption/title agreement before accepting Douyin DOM text. Embedded state keeps precedence; HTTP denial, login, challenge and unavailable states still clear content. Xiaohongshu 300031 remains an unavailable result and explicitly does not establish note deletion.
+
+The 0.2.1 package was installed through `plugin_manager`. The successful response reported `changed: true`, `application: "applied"`, `version: "0.2.1"` and `warnings: []`; the package-manager log separately reported a deprecated transitive dependency and peer-dependency warnings. An earlier install invocation failed before changing anything because it supplied an empty registry value; the corrected invocation used a valid HTTPS registry. No restart was requested by that successful response. The direct calls below demonstrate the updated Python extraction branches; they do not claim a fresh JavaScript module generation.
+
+These were the only two public-platform calls for this focused 0.2.1 validation. No headers, credentials, proxy, selector, TLS override, secondary API request or page-script evaluation was supplied. Each complete tool response is recorded below; `truncated` is false for both. The other five platforms were not rerun for this patch release.
+
+### Douyin: target caption obtained
+
+Exact native `scrapling_fetch` arguments:
+
+```json
+{"url":"https://www.douyin.com/video/7650540226531717595","mode":"browser","format":"text","waitMs":1500,"timeoutMs":20000,"maxChars":6000,"maxItems":20}
+```
+
+Complete native response:
+
+```json
+{"ok":true,"url":"https://www.douyin.com/video/7650540226531717595","status":200,"mode":"browser","format":"text","contentType":"text/html","title":"科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网 - 抖音","platform":{"name":"douyin","state":"content","reason":""},"data":{"kind":"video","id":"7650540226531717595","text":"科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网","source":"douyin-dom","description":"科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网 - 二哈和他的白猫师尊于20260613发布在抖音，已经收获了5585个喜欢，来抖音，记录美好生活！"},"matchedCount":1,"truncated":false}
+```
+
+This meets the target-content criterion for this URL and call: `ok: true`, `platform.state: "content"`, matching video ID, and actual caption in `data.text` from `douyin-dom`. The description is additional metadata, not the basis of success.
+
+### Xiaohongshu: upstream 300031 remains unresolved
+
+Exact native `scrapling_fetch` arguments:
+
+```json
+{"url":"https://www.xiaohongshu.com/explore/65cacd80000000002c02a4bb","mode":"browser","format":"text","waitMs":1500,"timeoutMs":20000,"maxChars":6000,"maxItems":20}
+```
+
+Complete native response:
+
+```json
+{"ok":false,"url":"https://www.xiaohongshu.com/404?source=/404/sec_vumwhiUr?redirectPath=https%3A%2F%2Fwww.xiaohongshu.com%2Fexplore%2F65cacd80000000002c02a4bb&error_code=300031&error_msg=%E5%BD%93%E5%89%8D%E7%AC%94%E8%AE%B0%E6%9A%82%E6%97%B6%E6%97%A0%E6%B3%95%E6%B5%8F%E8%A7%88&uuid=2ad5bc1c-f789-4cb3-8940-74acf3a84f20&verifyMsg=","status":200,"mode":"browser","format":"text","contentType":"text/html; charset=utf-8","title":"小红书 - 你访问的页面不见了","platform":{"name":"xiaohongshu","state":"unavailable","reason":"Xiaohongshu returned business error 300031 without the target note. This response does not establish that the note was deleted or that its body was parsed."},"error":{"code":"PLATFORM_UNAVAILABLE","message":"Xiaohongshu returned business error 300031 without the target note. This response does not establish that the note was deleted or that its body was parsed."},"data":{},"matchedCount":0,"truncated":false}
+```
+
+No target note body was returned. HTTP 200 does not change the failed result, and the business error does not prove deletion. The adapter now explains this concrete blocker and keeps `data` empty. A complete public share URL may be supplied unchanged by its owner in a later authorized test; the offline query-preservation regression does not demonstrate live access and does not generate a token.
+
+### Local release checks
+
+The declared `test`, `check` and `release:prepare` scripts were executed through the available bundled pnpm runner. The Python suite ran 75 tests: 74 passed and the opt-in browser-fixture test was skipped. Node syntax checks and the static manifest checks passed. The archive verifier checked all 19 allowlisted entries against source bytes and `SHA256SUMS`. These local checks are separate from the two native outcomes above.
 
 ## Result model and interpretation
 

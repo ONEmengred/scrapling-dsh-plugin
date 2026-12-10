@@ -93,6 +93,53 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["text"], "视频说明正文")
         self.assertEqual(result["data"]["author"], "作者丁")
 
+    def test_douyin_rendered_caption_with_null_aweme_uses_target_dom(self):
+        # Reduced from a native response: caption markup exists although the
+        # streamed video props have aweme:null. No metadata becomes body text.
+        caption = "科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网"
+        url = "https://www.douyin.com/video/7650540226531717595"
+        body = '<title>' + caption + ' - 抖音</title><link rel="canonical" href="' + url + '">'
+        body += '<h1 class="p0KxhPuQ" style="display: inline;"><span><span></span><span><span class="m53pwJvW"><span><span>科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 </span></span><span><a href="//www.douyin.com/search/知识分享"><span>#知识分享</span></a></span><span> </span><span><a href="//www.douyin.com/search/涨知识"><span>#涨知识</span></a></span><span> </span><span><a href="//www.douyin.com/search/冷知识科普"><span>#冷知识科普</span></a></span><span> </span><span><a href="//www.douyin.com/search/火遍全网"><span>#火遍全网</span></a></span></span></span></span></h1>'
+        body += script({"awemeId": "7650540226531717595", "aweme": None})
+        result = self.analyze("douyin", body, "/video/7650540226531717595")
+        self.assertEqual(result["state"], "content")
+        self.assertEqual(result["data"]["text"], caption)
+        self.assertEqual(result["data"]["id"], "7650540226531717595")
+        self.assertEqual(result["data"]["source"], "douyin-dom")
+        self.assertNotIn("author", result["data"])
+
+    def test_douyin_heading_requires_matching_page_identity(self):
+        body = '<title>目标视频说明 - 抖音</title><h1><span>目标视频</span><span>说明</span></h1>'
+        for marker in ('', '<link rel="canonical" href="https://www.douyin.com/video/999">'):
+            with self.subTest(marker=marker):
+                result = self.analyze("douyin", marker + body, "/video/123")
+                self.assertNotEqual(result["state"], "content")
+                self.assertNotIn("text", result["data"])
+
+    def test_douyin_metadata_ambiguous_or_unrelated_heading_is_not_caption(self):
+        head = '<title>目标视频说明 - 抖音</title><meta name="description" content="仅摘要"><link rel="canonical" href="https://www.douyin.com/video/123">'
+        for body in ('', '<h1>推荐视频</h1>', '<h1>目标视频说明</h1><h1>推荐视频</h1>'):
+            with self.subTest(body=body):
+                result = self.analyze("douyin", head + body, "/video/123")
+                self.assertNotEqual(result["state"], "content")
+                self.assertNotIn("text", result["data"])
+
+    def test_douyin_challenge_and_denial_override_matching_caption(self):
+        body = '<title>目标视频说明 - 抖音</title><link rel="canonical" href="https://www.douyin.com/video/123"><h1>目标视频说明</h1>'
+        for status, prefix, final, state in ((403, '', None, 'access_denied'), (200, '<title>安全验证</title>', None, 'challenge'), (200, '', 'https://www.douyin.com/verify/', 'challenge')):
+            with self.subTest(status=status, final=final):
+                result = self.analyze("douyin", prefix + body, "/video/123", status=status, final=final)
+                self.assertEqual(result["state"], state)
+                self.assertEqual(result["data"], {})
+
+    def test_xiaohongshu_business_error_reason_does_not_claim_deletion(self):
+        body = script({"noteId": "abc", "desc": "旧缓存不应当作当前正文"})
+        result = self.analyze("xiaohongshu", body, "/explore/abc", final="https://www.xiaohongshu.com/404?error_code=300031")
+        self.assertEqual(result["state"], "unavailable")
+        self.assertEqual(result["data"], {})
+        self.assertIn("300031", result["reason"])
+        self.assertIn("does not establish", result["reason"])
+
     def test_douyin_configuration_is_shell_not_video(self):
         body = script({"app": {"pathname": "/video/123", "odin": {"user_is_auth": 0}}})
         self.assertEqual(self.analyze("douyin", body, "/video/123")["state"], "shell_only")
@@ -257,6 +304,17 @@ class WorkerAdapterTests(unittest.TestCase):
         self.assertEqual(result["data"], {"data": [1, 2], "ok": True})
         self.assertNotIn("platform", result)
         self.assertEqual(self.fetch(format="json")["error"]["code"], "INVALID_JSON")
+
+    def test_full_public_xiaohongshu_share_query_is_preserved(self):
+        url = "https://www.xiaohongshu.com/explore/abc?xsec_token=public-share-fixture&xsec_source=pc_share"
+        body = script({"noteId": "abc", "desc": "离线笔记正文"})
+        response = Response(url, body, 200, "fixture", {}, {"Content-Type": "text/html"}, {}, _log=False)
+        with patch.object(worker, "fetch_response", return_value=response) as fetch:
+            result = worker.dispatch({"url": url})
+        self.assertEqual(fetch.call_args.args[0]["url"], url)
+        self.assertEqual(result["data"]["id"], "abc")
+        self.assertEqual(result["data"]["text"], "离线笔记正文")
+        self.assertTrue(result["ok"])
 
     def test_generic_host_preserves_existing_text_result(self):
         result = self.fetch("<title>Generic</title><p>通用正文</p>", "https://example.org/")

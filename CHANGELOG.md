@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-10
+
+- Extract a rendered Douyin video caption when embedded aweme data is null, using only the returned DOM. Require a matching target canonical/OG identity, exactly one h1, and agreement with the page title; retain embedded-state precedence and access-control failure states.
+- Preserve Xiaohongshu business error 300031 as an unavailable result with empty data and a specific explanation. This response does not establish deletion or successful note-body extraction.
+- Add six regressions for caption extraction, identity/heading boundaries, access denial, business errors, and preservation of full public share query parameters.
+- Install 0.2.1 through the DSH plugin manager and record exact native arguments and complete returns for the two focused targets. Douyin browser mode returned the actual caption with matching ID, `ok: true`, `content` and `source: douyin-dom`; Xiaohongshu remained blocked by upstream business error 300031 with empty data. The other five platforms were not rerun, and fixtures or metadata do not count as live content success.
+
 ## 0.2.0 — 2026-12-10
 
 - Add structured public-page adapters and explicit content/blocker states for WeChat, Weibo, Zhihu, Xiaohongshu, Douyin, Taobao/Tmall and JD.
