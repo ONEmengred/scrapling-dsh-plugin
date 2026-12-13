@@ -13,3 +13,8 @@ dist/
 *.key
 credentials.json
 secrets.json
+
+# pip 安装/构建临时产物
+pip-*/
+# Windows 保留设备名误建出的空文件
+CON

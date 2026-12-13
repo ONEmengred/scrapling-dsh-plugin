@@ -1,4 +1,4 @@
-"""Static release checks for package metadata and allowlisted inputs."""
+"""检查发布清单、包元数据与归档完整性。"""
 from __future__ import annotations
 
 import argparse
@@ -13,15 +13,19 @@ PACKAGE = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 
 
 def package_files() -> list[Path]:
-    result = []
-    for entry in PACKAGE.get("files", []):
-        if entry == "locale/*.json":
-            result.extend(sorted((ROOT / "locale").glob("*.json")))
-        elif "*" in entry:
-            raise SystemExit(f"Unsupported manifest glob: {entry}")
-        else:
-            result.append(ROOT / entry)
-    return result
+    entries = PACKAGE.get("files")
+    if not isinstance(entries, list) or any(not isinstance(name, str) for name in entries):
+        raise SystemExit("package.json 的 files 必须为文件名列表")
+    required = {
+        "package.json", "index.js", "worker.py", "platform_extract.py", "product_extract.py", "douyin_images.py",
+        "requirements.txt", "requirements-ocr.txt", "cordis.patch.yml", "locale/zh.json", "locale/en.json", "icon.svg",
+        "README.md", "CHANGELOG.md", "docs/platform-verification.md", "docs/releasing.md",
+        f"docs/release-notes-{PACKAGE['version']}.md", "test_worker.py", "test_platform_extract.py",
+        "test_product_extract.py", "test_douyin_images.py", "test_index.mjs", "scripts/check.py", "scripts/release.mjs",
+    }
+    if len(entries) != len(required) or set(entries) != required:
+        raise SystemExit("清单含重复、缺失或未经审查的发布路径：" + ", ".join(sorted(required ^ set(entries))))
+    return [ROOT / name for name in entries]
 
 
 def verify_archive(archive: Path) -> None:
@@ -30,55 +34,53 @@ def verify_archive(archive: Path) -> None:
     with tarfile.open(archive, "r:gz") as packed:
         members = packed.getmembers()
         if len(members) != len(expected) or {item.name for item in members} != set(expected):
-            raise SystemExit("Archive paths do not exactly match the manifest allowlist")
+            raise SystemExit("归档路径与 manifest 白名单不完全一致")
         for item in members:
             if not item.isfile():
-                raise SystemExit(f"Archive entry is not a regular file: {item.name}")
+                raise SystemExit(f"归档条目不是普通文件：{item.name}")
             stream = packed.extractfile(item)
             if stream is None or stream.read() != expected[item.name].read_bytes():
-                raise SystemExit(f"Archive bytes differ from source: {item.name}")
+                raise SystemExit(f"归档字节与源文件不一致：{item.name}")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     checksum = archive.with_name("SHA256SUMS").read_text(encoding="utf-8").strip()
     if checksum != f"{digest}  {archive.name}":
-        raise SystemExit("SHA256SUMS does not match the archive")
-    print(f"Archive verified: {len(expected)} files match source; SHA-256 {digest}.")
+        raise SystemExit("SHA256SUMS 与归档校验值不一致")
+    print(f"归档核验通过：{len(expected)} 个文件与源文件一致；SHA-256 {digest}。")
 
 
 def main() -> int:
     version = PACKAGE.get("version", "")
-    core = version.split("+", 1)[0].split("-", 1)[0]
-    parts = core.split(".")
-    if len(parts) != 3 or any(not part.isdigit() or (len(part) > 1 and part.startswith("0")) for part in parts):
-        raise SystemExit("package.json version core is not valid SemVer")
-    if not PACKAGE.get("name") or not PACKAGE.get("dsh", {}).get("bundle", {}).get("patch"):
-        raise SystemExit("package metadata or DSH patch declaration is missing")
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}", version):
+        raise SystemExit("正式发布需要有效的三段式 SemVer 版本号")
+    if (PACKAGE.get("name") != "@local/scrapling-dsh" or PACKAGE.get("exports", {}).get(".") != "./index.js"
+            or PACKAGE.get("dsh", {}).get("bundle", {}).get("patch") != "./cordis.patch.yml"
+            or PACKAGE.get("repository", {}).get("url") != "https://github.com/ONEmengred/scrapling-dsh-plugin.git"):
+        raise SystemExit("包名、Host 入口、DSH patch 或目标仓库声明不一致")
     files = package_files()
-    if len(files) != len(set(files)):
-        raise SystemExit("package.json files list resolves duplicate paths")
     for path in files:
-        if not path.is_file() or not path.resolve().is_relative_to(ROOT.resolve()):
-            raise SystemExit(f"Manifest file is missing or outside package root: {path}")
+        if not path.is_file() or path.resolve() != path or not path.resolve().is_relative_to(ROOT):
+            raise SystemExit(f"manifest 文件缺失或位于包根目录之外：{path}")
         rel = path.relative_to(ROOT).as_posix().lower()
         if rel == "agents.md" or rel.startswith((".git/", ".dsh/", "node_modules/", ".venv/", "venv/", "dist/")):
-            raise SystemExit(f"Forbidden package entry: {rel}")
+            raise SystemExit(f"禁止打包的文件：{rel}")
         if rel.endswith((".pem", ".key")) or rel in {"credentials.json", "secrets.json"} or ".env" in path.name.lower():
-            raise SystemExit(f"Potential secret file in package manifest: {rel}")
-        if path.suffix.lower() in {".md", ".json", ".js", ".mjs", ".py", ".yml", ".txt"}:
+            raise SystemExit(f"manifest 中疑似包含密钥文件：{rel}")
+        if path.suffix.lower() in {".md", ".json", ".js", ".mjs", ".py", ".yml", ".txt", ".svg"}:
             text = path.read_text(encoding="utf-8").casefold().replace(chr(92), "/")
-            if re.search(r"\b[a-z]:/[^/\s\"']+/", text) or ("/" + "users/") in text:
-                raise SystemExit(f"Workspace-specific absolute path in packaged text: {rel}")
-    required = {"package.json", "index.js", "worker.py", "platform_extract.py", "product_extract.py", "cordis.patch.yml", "icon.svg", "README.md", "CHANGELOG.md", "docs/platform-verification.md", "docs/releasing.md", "scripts/check.py", "scripts/release.mjs"}
-    listed = {path.relative_to(ROOT).as_posix() for path in files}
-    missing = sorted(required - listed)
-    if missing:
-        raise SystemExit("Required release files not listed in package.json: " + ", ".join(missing))
-    print(f"Release checks passed: {len(files)} allowlisted files for {PACKAGE['name']} {version}.")
+            if re.search(r"\b[a-z]:/+[^/\s\"']+/", text) or ("/" + "users/") in text:
+                raise SystemExit(f"打包文本包含工作区专属绝对路径：{rel}")
+    for language in ("zh", "en"):
+        locale = json.loads((ROOT / "locale" / f"{language}.json").read_text(encoding="utf-8"))
+        meta = locale.get("meta", {})
+        if not all(isinstance(meta.get(key), str) and re.search(r"[一-鿿]", meta[key]) for key in ("title", "description")):
+            raise SystemExit(f"{language} 缺少中文介绍")
+    print(f"发布检查通过：{len(files)} 个白名单文件，包 {PACKAGE['name']} {version}。")
     return 0
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", type=Path, help="Verify archive bytes against source and SHA256SUMS")
+    parser.add_argument("--archive", type=Path, help="核对归档与源文件的字节及 SHA256SUMS 校验值")
     args = parser.parse_args()
     main()
     if args.archive:

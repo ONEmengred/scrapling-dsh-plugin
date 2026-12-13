@@ -1,4 +1,4 @@
-"""Public-page fixtures, not claims of successful live platform access."""
+"""公开页面离线夹具，不代表线上平台访问成功。"""
 import json
 import unittest
 from urllib.parse import quote
@@ -94,8 +94,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["data"]["author"], "作者丁")
 
     def test_douyin_rendered_caption_with_null_aweme_uses_target_dom(self):
-        # Reduced from a native response: caption markup exists although the
-        # streamed video props have aweme:null. No metadata becomes body text.
+        # 从原生响应缩减：aweme:null 时仍有说明标题；元数据不作正文。
         caption = "科学家都不敢相信的冷知识合集——比科幻电影还离谱，但编剧都不 #知识分享 #涨知识 #冷知识科普 #火遍全网"
         url = "https://www.douyin.com/video/7650540226531717595"
         body = '<title>' + caption + ' - 抖音</title><link rel="canonical" href="' + url + '">'
@@ -138,7 +137,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["state"], "unavailable")
         self.assertEqual(result["data"], {})
         self.assertIn("300031", result["reason"])
-        self.assertIn("does not establish", result["reason"])
+        self.assertIn("不能证明", result["reason"])
 
     def test_douyin_configuration_is_shell_not_video(self):
         body = script({"app": {"pathname": "/video/123", "odin": {"user_is_auth": 0}}})

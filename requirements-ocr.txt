@@ -1,0 +1,6 @@
+# 可选 OCR 依赖：抖音目标图片的本地中文和英文识别。
+# 建议在 Python 3.11 或 3.12 环境中安装；模型首次加载可能需要额外内存。
+rapidocr-onnxruntime==1.4.4
+Pillow>=10.4,<13
+numpy>=1.26,<2.3
+onnxruntime>=1.18,<2

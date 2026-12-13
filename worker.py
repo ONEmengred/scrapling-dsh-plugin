@@ -1,8 +1,8 @@
-"""One request per process: UTF-8 JSON stdin -> JSON stdout.
+"""每个进程处理一次 UTF-8 JSON 请求并返回单个 JSON 对象。
 
-Scrapling 0.5.2 is imported lazily so health can diagnose missing dependencies.
-maxChars bounds serialized extracted content plus title (metadata is excluded).
-JSON truncation keeps keys/types and prunes entries or shortens string values.
+延迟导入 Scrapling 0.5.2，以便健康检查诊断依赖缺失。
+maxChars 限制提取内容与标题的序列化总长，元数据单独有界。
+JSON 截断保留键和类型，按顺序裁剪条目或字符串。
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import os
 import platform
 import re
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -30,7 +31,7 @@ def compact(value):
 
 
 def safe_url(value):
-    """Never expose URL userinfo, even on invalid-input/error paths."""
+    """所有结果与错误路径都移除 URL 中的用户凭据。"""
     if not isinstance(value, str):
         return ""
     try:
@@ -55,80 +56,145 @@ def fail(code, message, hint=None, **fields):
 def integer(request, key, default, minimum, maximum):
     value = request.get(key, default)
     if type(value) is not int or not minimum <= value <= maximum:
-        raise WorkerError("INVALID_INPUT", f"{key} must be an integer from {minimum} to {maximum}.")
+        raise WorkerError("INVALID_INPUT", f"{key} 必须为 {minimum} 到 {maximum} 范围内的整数。")
     return value
+
+
+def validate_images(request):
+    allowed = {"op", "url", "mode", "outputDirectory", "maxImages", "maxChars", "timeoutMs", "totalTimeoutMs", "waitMs", "runId"}
+    if set(request) - allowed:
+        raise WorkerError("INVALID_INPUT", "图片工具包含不支持的字段；不接受请求头、代理或额外接口地址。")
+    result = dict(request)
+    from platform_extract import parse_douyin_work_url
+    if parse_douyin_work_url(result.get("url"), allow_short=True) is None:
+        raise WorkerError("INVALID_URL", "请提供抖音公开 HTTPS 作品路径或短链；不接受主页、接口、凭据或冲突的作品标识。")
+    result.setdefault("mode", "browser")
+    if result["mode"] not in ("http", "browser", "stealth"):
+        raise WorkerError("INVALID_INPUT", "mode 必须为 http、browser 或 stealth。")
+    for key, default, minimum, maximum in (("timeoutMs", 30000, 1000, 120000), ("totalTimeoutMs", 120000, 5000, 300000), ("waitMs", 0, 0, 10000), ("maxImages", 20, 1, 30), ("maxChars", 12000, 100, 50000)):
+        result[key] = integer(result, key, default, minimum, maximum)
+    if result["mode"] == "http" and result["waitMs"]:
+        raise WorkerError("INVALID_INPUT", "HTTP 模式不支持 waitMs。")
+    run_id = result.get("runId")
+    if run_id is not None and (not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id)):
+        raise WorkerError("INVALID_INPUT", "runId 必须是内部生成的 32 位十六进制标识。")
+    from douyin_images import ImageError, output_root
+    try:
+        result["outputDirectory"] = str(output_root(result.get("outputDirectory")))
+    except ImageError as exc:
+        raise WorkerError(exc.code, exc.message) from None
+    result.update(op="douyin_images", format="text", networkIdle=False, verifyTls=True)
+    return result
 
 
 def validate(request):
     if not isinstance(request, dict):
-        raise WorkerError("INVALID_INPUT", "Request must be a JSON object.")
+        raise WorkerError("INVALID_INPUT", "请求必须是 JSON 对象。")
+    op = request.get("op", "fetch")
+    if op == "douyin_images":
+        return validate_images(request)
     allowed = {"op", "url", "mode", "format", "css", "xpath", "attribute", "timeoutMs", "waitMs", "waitSelector", "networkIdle", "headers", "proxy", "maxChars", "maxItems", "verifyTls"}
     if set(request) - allowed:
-        raise WorkerError("INVALID_INPUT", "Request contains unsupported fields.")
-    op = request.get("op", "fetch")
+        raise WorkerError("INVALID_INPUT", "请求包含不支持的字段。")
     if op not in ("fetch", "health"):
-        raise WorkerError("INVALID_INPUT", "op must be fetch or health.")
+        raise WorkerError("INVALID_INPUT", "op 必须为 fetch、health 或 douyin_images。")
     if op == "health":
         return {"op": op}
     result = dict(request)
     result["op"] = op
     url = result.get("url")
     if not isinstance(url, str) or not url or len(url) > 8192 or any(c.isspace() or ord(c) < 32 for c in url):
-        raise WorkerError("INVALID_URL", "Provide a valid HTTP or HTTPS URL.")
+        raise WorkerError("INVALID_URL", "请提供有效的 HTTP 或 HTTPS URL。")
     try:
         parsed = urlsplit(url)
         if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
             raise ValueError()
         parsed.port
     except ValueError:
-        raise WorkerError("INVALID_URL", "URL must use HTTP or HTTPS, include a host, and contain no credentials.") from None
+        raise WorkerError("INVALID_URL", "URL 必须使用 HTTP 或 HTTPS，包含主机名且不能包含凭据。") from None
     result.setdefault("mode", "http")
     result.setdefault("format", "text")
     if result["mode"] not in ("http", "browser", "stealth"):
-        raise WorkerError("INVALID_INPUT", "mode must be http, browser, or stealth.")
+        raise WorkerError("INVALID_INPUT", "mode 必须为 http、browser 或 stealth。")
     if result["mode"] == "http" and (result.get("waitMs", 0) != 0 or "waitSelector" in result or result.get("networkIdle", False)):
-        raise WorkerError("INVALID_INPUT", "waitMs, waitSelector, and networkIdle require browser or stealth mode.")
+        raise WorkerError("INVALID_INPUT", "waitMs、waitSelector 和 networkIdle 仅适用于 browser 或 stealth 模式。")
     if result["format"] not in ("text", "html", "markdown", "json"):
-        raise WorkerError("INVALID_INPUT", "format must be text, html, markdown, or json.")
+        raise WorkerError("INVALID_INPUT", "format 必须为 text、html、markdown 或 json。")
     for key in ("css", "xpath", "attribute", "waitSelector", "proxy"):
         if key in result and (not isinstance(result[key], str) or not result[key].strip()):
-            raise WorkerError("INVALID_INPUT", f"{key} must be a nonempty string.")
+            raise WorkerError("INVALID_INPUT", f"{key} 必须为非空字符串。")
     if result.get("css") and result.get("xpath"):
-        raise WorkerError("INVALID_INPUT", "Use at most one of css and xpath.")
+        raise WorkerError("INVALID_INPUT", "css 与 xpath 最多只能提供一个。")
     if result.get("attribute") and not (result.get("css") or result.get("xpath")):
-        raise WorkerError("INVALID_INPUT", "attribute requires css or xpath.")
+        raise WorkerError("INVALID_INPUT", "attribute 必须与 css 或 xpath 一起使用。")
     if result["format"] == "json" and any(result.get(k) for k in ("css", "xpath", "attribute")):
-        raise WorkerError("INVALID_INPUT", "JSON format parses the response body; omit selectors and attribute.")
+        raise WorkerError("INVALID_INPUT", "JSON 格式直接解析响应正文，不能同时使用选择器或 attribute。")
     for key in ("verifyTls", "networkIdle"):
         if key in result and type(result[key]) is not bool:
-            raise WorkerError("INVALID_INPUT", f"{key} must be a boolean.")
+            raise WorkerError("INVALID_INPUT", f"{key} 必须为布尔值。")
     headers = result.get("headers", {})
     if not isinstance(headers, dict) or any(not isinstance(k, str) or not isinstance(v, str) or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", k) or "\n" in v or "\r" in v or "\x00" in v for k, v in headers.items()):
-        raise WorkerError("INVALID_INPUT", "headers must map valid header names to single-line strings.")
+        raise WorkerError("INVALID_INPUT", "headers 必须将有效请求头名称映射到单行字符串。")
     for key, default, minimum, maximum in (("timeoutMs", 30000, 1000, 120000), ("waitMs", 0, 0, 30000), ("maxChars", 20000, 100, 200000), ("maxItems", 50, 1, 200)):
         result[key] = integer(result, key, default, minimum, maximum)
     return result
 
 
+BROWSER_HINT = "请使用插件配置的 Python 安装 Chromium，并将 browserDirectory 与 PLAYWRIGHT_BROWSERS_PATH 指向同一目录；详见自述。"
+
+
+def find_chromium_executable():
+    """按 Patchright 自带的浏览器修订号检查本地缓存，不启动驱动或浏览器。"""
+    try:
+        from importlib.resources import files
+
+        package = files("patchright")
+        manifest = json.loads(package.joinpath("driver", "package", "browsers.json").read_text(encoding="utf-8"))
+        revision = next(item["revision"] for item in manifest["browsers"] if item.get("name") == "chromium")
+        if not isinstance(revision, (str, int)):
+            return None
+        configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+        if configured == "0":
+            cache = Path(str(package.joinpath("driver", "package"))) / ".local-browsers"
+        elif configured:
+            cache = Path(configured)
+        elif sys.platform == "win32":
+            cache = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "ms-playwright"
+        elif sys.platform == "darwin":
+            cache = Path.home() / "Library" / "Caches" / "ms-playwright"
+        else:
+            cache = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ms-playwright"
+    except (ImportError, OSError, ValueError, KeyError, StopIteration, TypeError):
+        return None
+
+    browser = cache / f"chromium-{revision}"
+    if sys.platform == "win32":
+        candidates = (browser / "chrome-win" / "chrome.exe", browser / "chrome-win64" / "chrome.exe")
+    elif sys.platform == "darwin":
+        candidates = (
+            browser / "chrome-mac" / "Chromium.app" / "Contents" / "MacOS" / "Chromium",
+            browser / "chrome-mac" / "Google Chrome for Testing.app" / "Contents" / "MacOS" / "Google Chrome for Testing",
+        )
+    else:
+        candidates = (browser / "chrome-linux" / "chrome",)
+    return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
 def health():
-    result = {"ok": True, "pythonVersion": platform.python_version(), "scraplingVersion": None, "browserAvailable": False, "browserExecutable": None, "browserDirectory": os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or None}
+    from douyin_images import ocr_health
+    result = {"ok": True, "pythonVersion": platform.python_version(), "scraplingVersion": None, "browserAvailable": False, "browserExecutable": None, "browserDirectory": os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or None, "browserLaunchTested": False, "ocr": ocr_health()}
     try:
         result["scraplingVersion"] = importlib.metadata.version("scrapling")
-        from scrapling.fetchers import Fetcher, StealthyFetcher  # noqa: F401 - resolve lazy imports and fetcher dependencies
-        import markdownify  # noqa: F401 - required by markdown extraction
+        from scrapling.fetchers import Fetcher, StealthyFetcher  # noqa: F401 - 解析延迟导入并检查抓取依赖
+        import markdownify  # noqa: F401 - Markdown 提取依赖
     except (ImportError, importlib.metadata.PackageNotFoundError):
-        return fail("DEPENDENCY_MISSING", "Scrapling fetcher dependencies are unavailable.", 'Install scrapling[fetchers]==0.5.2 and markdownify>=1.2.4 in the configured Python environment.', **{k: v for k, v in result.items() if k != "ok"})
-    try:
-        from patchright.sync_api import sync_playwright
-        with sync_playwright() as engine:
-            executable = engine.chromium.executable_path
-            result["browserExecutable"] = executable
-            result["browserAvailable"] = Path(executable).is_file()
-    except Exception:
-        # HTTP remains usable when the optional Chromium runtime is absent.
-        result["browserHint"] = "Install Chromium using this plugin's configured Python and browserDirectory (PLAYWRIGHT_BROWSERS_PATH); see the README browser setup."
+        return fail("DEPENDENCY_MISSING", "Scrapling 抓取依赖不可用。", '请在配置的 Python 环境安装 requirements.txt 中的依赖。', **{k: v for k, v in result.items() if k != "ok"})
+    executable = find_chromium_executable()
+    if executable is not None:
+        result["browserExecutable"] = str(executable)
+        result["browserAvailable"] = True
     if not result["browserAvailable"]:
-        result["browserHint"] = "Install Chromium using this plugin's configured Python and browserDirectory (PLAYWRIGHT_BROWSERS_PATH); see the README browser setup."
+        result["browserHint"] = BROWSER_HINT
     return result
 
 
@@ -136,8 +202,8 @@ def fetch_response(request):
     from scrapling.fetchers import Fetcher, StealthyFetcher
     if request["mode"] == "http":
         return Fetcher.get(request["url"], timeout=request["timeoutMs"] / 1000, retries=1, headers=request.get("headers", {}), proxy=request.get("proxy"), verify=request.get("verifyTls", True))
-    # Scrapling 0.5.2 exposes one Chromium fetcher: browser and stealth are
-    # supported aliases for StealthyFetcher. Neither enables challenge solving.
+    # Scrapling 0.5.2 的 browser 和 stealth 均使用 StealthyFetcher。
+    # 不启用验证破解。
     return StealthyFetcher.fetch(request["url"], headless=True, timeout=request["timeoutMs"], wait=request["waitMs"], wait_selector=request.get("waitSelector"), network_idle=request.get("networkIdle", False), extra_headers=request.get("headers", {}), proxy=request.get("proxy"), google_search=False, solve_cloudflare=False, additional_args={"ignore_https_errors": not request.get("verifyTls", True)})
 
 
@@ -145,7 +211,7 @@ _OMIT = object()
 
 
 def bounded_json(value, budget, max_items):
-    """Return a valid JSON subtree and whether data was omitted, in O(output)."""
+    """在输出量级的时间内返回有效 JSON 子树及是否存在省略。"""
     if isinstance(value, str):
         encoded = compact(value)
         if len(encoded) <= budget:
@@ -183,7 +249,7 @@ def bounded_json(value, budget, max_items):
             used += overhead + len(compact(limited))
             truncated |= cut
             if cut:
-                # Preserve a prefix instead of silently jumping over a value.
+                # 保留连续前缀，不静默跳过中间字段。
                 truncated |= index + 1 < len(value)
                 break
         return output, truncated
@@ -195,12 +261,12 @@ def bounded_json(value, budget, max_items):
 def finite_float(value):
     number = float(value)
     if not math.isfinite(number):
-        raise ValueError("Non-finite JSON number")
+        raise ValueError("JSON 数字必须为有限值")
     return number
 
 
 def invalid_constant(value):
-    raise ValueError("Non-JSON numeric constant")
+    raise ValueError("JSON 不支持该数字常量")
 
 
 def response_text(response):
@@ -208,6 +274,10 @@ def response_text(response):
     if isinstance(body, bytes):
         return body.decode(response.encoding or "utf-8", errors="replace")
     return str(body)
+
+
+def http_error(status):
+    return {"code": "HTTP_ERROR", "message": f"服务器返回 HTTP {status}。"}
 
 
 def extract(response, request):
@@ -221,7 +291,7 @@ def extract(response, request):
         try:
             data = json.loads(response_text(response), parse_constant=invalid_constant, parse_float=finite_float)
         except (ValueError, RecursionError):
-            return fail("INVALID_JSON", "Response body is not valid JSON.", **{k: v for k, v in result.items() if k != "ok"}, truncated=title_cut)
+            return fail("INVALID_JSON", "响应正文不是有效 JSON。", **{k: v for k, v in result.items() if k != "ok"}, truncated=title_cut)
         result["matchedCount"] = len(data) if isinstance(data, (list, dict)) else 1
         limited, cut = bounded_json(data, budget, request["maxItems"])
         result["data"] = None if limited is _OMIT else limited
@@ -239,21 +309,20 @@ def extract(response, request):
                 limited, cut = bounded_json(data, budget, request["maxItems"])
                 result.update(data={} if limited is _OMIT else limited, matchedCount=1 if data and analysis["state"] == "content" else 0, truncated=title_cut or cut)
                 if response.status >= 400:
-                    result["error"] = {"code": "HTTP_ERROR", "message": f"Server returned HTTP {response.status}."}
+                    result["error"] = http_error(response.status)
                 return result
         try:
             if request.get("css"):
                 nodes = response.css(request["css"])
             elif request.get("xpath"):
-                # Scrapling 0.5.2's list converter cannot wrap scalar XPath
-                # values. Keep its public API for node sets and support scalar
-                # string/count/boolean expressions through its lxml tree.
+                # Scrapling 0.5.2 不能直接包装 XPath 标量；节点集使用公开 API，
+                # string/count/boolean 标量通过它已有的 lxml 树读取。
                 raw_nodes = response._root.xpath(request["xpath"])
                 nodes = response.xpath(request["xpath"]) if isinstance(raw_nodes, list) else [raw_nodes]
             else:
                 nodes = [response]
         except Exception:
-            raise WorkerError("INVALID_SELECTOR", "CSS or XPath expression is invalid.", "Use a valid CSS selector or XPath expression.") from None
+            raise WorkerError("INVALID_SELECTOR", "CSS 或 XPath 表达式无效。", "请提供有效的 CSS 选择器或 XPath 表达式。") from None
         if not isinstance(nodes, (list, tuple)):
             nodes = [nodes]
         result["matchedCount"] = len(nodes)
@@ -264,7 +333,7 @@ def extract(response, request):
                 break
             if request.get("attribute"):
                 if not hasattr(node, "attrib"):
-                    raise WorkerError("INVALID_SELECTOR", "attribute requires an element selector, not a scalar XPath expression.")
+                    raise WorkerError("INVALID_SELECTOR", "attribute 需要元素选择器，不能用于 XPath 标量。")
                 value = str(node.attrib.get(request["attribute"], ""))
             elif not hasattr(node, "get_all_text"):
                 value = str(node)
@@ -291,7 +360,7 @@ def extract(response, request):
                 break
         result.update(items=items, truncated=title_cut or cut or len(items) < len(nodes))
     if response.status >= 400:
-        result["error"] = {"code": "HTTP_ERROR", "message": f"Server returned HTTP {response.status}."}
+        result["error"] = http_error(response.status)
     return result
 
 
@@ -301,37 +370,46 @@ def dispatch(request):
         options = validate(request)
         if options["op"] == "health":
             return health()
+        if options["op"] == "douyin_images":
+            from douyin_images import ImageError, run_pipeline
+            options["_deadline"] = time.monotonic() + options["totalTimeoutMs"] / 1000
+            options["timeoutMs"] = min(options["timeoutMs"], options["totalTimeoutMs"])
+            options["waitMs"] = min(options["waitMs"], max(0, options["totalTimeoutMs"] - options["timeoutMs"]))
+            response = fetch_response(options)
+            fields.update(url=safe_url(response.url), status=response.status)
+            try:
+                return run_pipeline(response, options)
+            except ImageError as exc:
+                return fail(exc.code, exc.message, **fields)
         fields.update(mode=options["mode"], format=options["format"])
         response = fetch_response(options)
         return extract(response, options)
     except WorkerError as exc:
         return fail(exc.code, exc.message, exc.hint, **fields)
     except ImportError:
-        return fail("DEPENDENCY_MISSING", "A required Python dependency is unavailable.", "Run health and install the reported dependencies in the configured Python environment.", **fields)
+        return fail("DEPENDENCY_MISSING", "所需的 Python 依赖不可用。", "请运行健康检查，并在配置的 Python 环境安装提示的依赖。", **fields)
     except Exception as exc:
-        # Upstream messages can embed proxies, authorization headers, or URLs.
-        # Classify using them internally but never return/log the original text.
+        # 上游错误可能包含代理、请求头或凭据；只在内部分类，绝不返回原文。
         name, message = type(exc).__name__.lower(), str(exc).lower()
         if "timeout" in name or "timed out" in message or "timeout" in message:
-            code, message = "TIMEOUT", "The request or browser wait exceeded its timeout."
+            code, message = "TIMEOUT", "请求或浏览器等待超过时限。"
         elif "executable doesn't exist" in message or "browser was not found" in message:
-            return fail("BROWSER_MISSING", "Chromium runtime is unavailable.", "Install Chromium using this plugin's configured Python and browserDirectory (PLAYWRIGHT_BROWSERS_PATH); see the README browser setup.", **fields)
+            return fail("BROWSER_MISSING", "Chromium 运行环境不可用。", BROWSER_HINT, **fields)
         else:
-            code, message = "FETCH_FAILED", "The request could not be completed."
-        logging.getLogger(__name__).warning("Worker operation failed (%s).", type(exc).__name__)
-        return fail(code, message, "Check connectivity, TLS, proxy configuration, and the selected mode.", **fields)
+            code, message = "FETCH_FAILED", "请求未能完成。"
+        logging.getLogger(__name__).warning("Worker 操作失败（%s）。", type(exc).__name__)
+        return fail(code, message, "请检查网络连接、TLS、代理配置及所选模式。", **fields)
 
 
 def main():
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    # Imports and fetchers may print; stdout belongs exclusively to the protocol.
+    # 导入和抓取库可能打印日志；stdout 专用于单个 JSON 协议结果。
     protocol_out = sys.stdout
     with contextlib.redirect_stdout(sys.stderr):
         logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
-        # Upstream exception logging can include proxy credentials and headers.
-        # We emit our own sanitized diagnostics in dispatch instead.
+        # 禁止上游异常日志泄漏代理和请求头；由 dispatch 输出脱敏诊断。
         logging.getLogger("scrapling").disabled = True
         try:
             raw = sys.stdin.read(2_000_001)
@@ -339,7 +417,7 @@ def main():
                 raise ValueError()
             request = json.loads(raw)
         except (ValueError, RecursionError):
-            result = fail("INVALID_INPUT", "stdin must contain one JSON object, at most 2,000,000 characters.")
+            result = fail("INVALID_INPUT", "stdin 必须包含一个 JSON 对象，最多 2,000,000 字符。")
         else:
             result = dispatch(request)
     protocol_out.write(compact(result) + "\n")

@@ -1,4 +1,4 @@
-"""Read JD's returned mobile JSON assignments; never request APIs or evaluate JS."""
+"""读取京东已返回的移动端 JSON 赋值；不请求接口或执行 JavaScript。"""
 import re
 from urllib.parse import urljoin, urlsplit
 
@@ -28,7 +28,7 @@ def fields(soup, wanted, decode):
                 continue
             title = product.get("skuName")
             if isinstance(title, str) and title.strip():
-                # _itemInfo carries the full name; _itemOnly can abbreviate it.
+                # _itemInfo 提供完整名称，_itemOnly 可能为缩略名称。
                 if match[1] == "Info" or not result.get("title"):
                     result["title"] = title.strip()
             details = {}
@@ -44,7 +44,7 @@ def fields(soup, wanted, decode):
                     details["model"] = model.strip()
             if details:
                 result.setdefault("attributes", {}).update(details)
-            # Preserve login/masking as a field condition, not a fabricated price.
+            # 明确保留登录或隐藏价格状态，不编造数字价格。
             price_floor = document.get("priceFloor")
             price_object = document.get("price")
             candidates = []

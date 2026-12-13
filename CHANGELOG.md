@@ -1,19 +1,28 @@
-# Changelog
+# 更新日志
+
+## 0.3.0 — 2026-12-13
+
+- 新增 `scrapling_douyin_images`，按公开作品 URL 与作品 ID 归属图集图片或封面；优先选择原图地址，并拒绝通用 DOM 图片、头像和推荐图回退。
+- 下载 JPEG、PNG 或 WebP 图片并保留响应原始字节，分别标记原图字段和页面图片字段，记录来源与 SHA-256。图片工具通过本地 RapidOCR 识别中文和英文，保存文字、行框及逐图状态。
+- 为图片提取增加页面障碍优先级、目标 ID 与 canonical/OG 校验、短链路由校验、公共 DNS 地址与 HTTPS 限制、重定向和内容类型限制、字节/像素/数量/时限上限以及结果目录隔离。
+- 增加图片模块和宿主工具回归，覆盖目标身份冲突、障碍页、缓存内容、原图优先级、元数据拒绝、图片下载验证与可选真实 OCR 夹具。
+- 更新中文使用说明、平台验证与发布流程；归档清单包含必要源码、测试和 OCR 依赖说明。
+- 逐图校验像素上限，避免修改 Pillow 的进程级限制。配置的 Python 加载工作区依赖后已通过合成图片的中英文模型推理。原生 DSH 安装、浏览器启动与线上内容尚未验证。
 
 ## 0.2.1 — 2026-12-10
 
-- Extract a rendered Douyin video caption when embedded aweme data is null, using only the returned DOM. Require a matching target canonical/OG identity, exactly one h1, and agreement with the page title; retain embedded-state precedence and access-control failure states.
-- Preserve Xiaohongshu business error 300031 as an unavailable result with empty data and a specific explanation. This response does not establish deletion or successful note-body extraction.
-- Add six regressions for caption extraction, identity/heading boundaries, access denial, business errors, and preservation of full public share query parameters.
-- Install 0.2.1 through the DSH plugin manager and record exact native arguments and complete returns for the two focused targets. Douyin browser mode returned the actual caption with matching ID, `ok: true`, `content` and `source: douyin-dom`; Xiaohongshu remained blocked by upstream business error 300031 with empty data. The other five platforms were not rerun, and fixtures or metadata do not count as live content success.
+- 当抖音嵌入式 aweme 数据为空时，从已返回 DOM 提取渲染后的作品说明；要求目标 canonical/OG 身份匹配、恰有一个 h1，且与页面标题一致。保留嵌入状态优先级及访问控制失败状态。
+- 将小红书业务错误 300031 保留为不可用结果，数据为空并给出明确说明。该响应不能证明笔记已删除，也不代表正文提取成功。
+- 新增六项回归，覆盖说明提取、身份和标题边界、访问拒绝、业务错误，以及公开分享 URL 查询参数完整保留。
+- 通过 DSH 插件管理器安装 0.2.1，并记录两个定向目标的原生参数与完整返回。抖音浏览器模式返回匹配 ID 的实际说明，包含 `ok: true`、`content` 和 `source: douyin-dom`；小红书仍受上游业务错误 300031 阻挡，数据为空。其余五个平台没有重跑；夹具和元数据不算真实内容成功。
 
 ## 0.2.0 — 2026-12-10
 
-- Add structured public-page adapters and explicit content/blocker states for WeChat, Weibo, Zhihu, Xiaohongshu, Douyin, Taobao/Tmall and JD.
-- Match embedded article/post/video data to the requested content identity; avoid treating metadata, recommendations, login pages, challenges and application shells as target content.
-- Add product-field extraction for matching JD mobile state and linked product JSON-LD. Accept only finite numeric prices, preserve login/masked price states, and require attributable title plus price or real details for product success.
-- Add regression coverage for product price validation, SKU matching, title provenance and linked versus unlinked product descriptions.
-- Add a manifest-allowlisted release package workflow and per-platform native verification procedure.
-- Record the current native health and seven-platform `WORKER_FAILED` exit-2 blocker separately from prior successful baselines. Fresh native platform validation requires a DSH restart and repeat calls; no new live-content success is claimed.
+- 新增微信、微博、知乎、小红书、抖音、淘宝/天猫和京东的公开页面适配器，并区分内容与访问受阻状态。
+- 将文章、帖子和视频说明与请求内容身份匹配；不把元数据、推荐内容、登录页、挑战页和应用壳算作目标内容。
+- 增加京东移动状态与关联 JSON-LD 商品字段提取。仅接受有限数值价格，保留登录/遮蔽价格状态，并要求标题与真实价格或可归属详情。
+- 增加商品价格、SKU 匹配、标题来源以及关联和未关联商品说明的回归。
+- 增加基于 manifest 白名单的发布包流程和逐平台原生验证步骤。
+- 分别记录原生健康检查与七平台 `WORKER_FAILED` 退出码 2 的阻塞状态；新的原生平台验证需要重新加载 DSH 后再调用，未宣称新的实时内容成功。
 
-Live platform access is network- and page-dependent. See `docs/platform-verification.md`; only results produced by direct DSH native-tool calls are recorded as live outcomes.
+平台访问受网络与页面状态影响，详见[平台验证记录](docs/platform-verification.md)。只有直接 DSH 原生工具调用记录为实时结果。

@@ -1,7 +1,7 @@
-"""Bounded local integration tests; no public network or browser required.
+"""隔离的本地集成测试；不访问公开网络或浏览器。
 
-Run: ../venv/Scripts/python.exe -B -m unittest -v test_worker.py
-Set SCRAPLING_TEST_BROWSERS=1 to exercise real browser/stealth JavaScript.
+运行：../venv/Scripts/python.exe -B -m unittest -v test_worker.py
+设置 SCRAPLING_TEST_BROWSERS=1 可测试真实浏览器与 stealth JavaScript。
 """
 import contextlib
 import io
@@ -80,7 +80,7 @@ class WorkerTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join(timeout=3)
         if cls.thread.is_alive():
-            raise AssertionError("Fixture server did not stop")
+            raise AssertionError("夹具服务器未停止")
 
     def fetch(self, path="/html", **options):
         result = worker.dispatch({"op": "fetch", "url": self.base + path, "timeoutMs": 3000, **options})
@@ -189,8 +189,8 @@ class WorkerTests(unittest.TestCase):
 
     def test_redirect_reports_final_url_and_status(self):
         from scrapling.engines.toolbelt.custom import Response
-        # curl_cffi 0.17 blocks redirects to loopback. Keep that protection;
-        # supply the real final Response to test the worker's URL propagation.
+        # curl_cffi 0.17 会阻止跳转到 loopback；保持该保护，
+        # 使用最终 Response 测试 worker 对最终 URL 的传递。
         response = Response(self.base + "/html", HTML, 200, "OK", {}, {"Content-Type": "text/html; charset=utf-8"}, {}, _log=False)
         with patch.object(worker, "fetch_response", return_value=response):
             result = self.fetch("/redirect", css="h1")
@@ -266,11 +266,32 @@ class WorkerTests(unittest.TestCase):
                 self.assertNotIn("retries", kwargs)
 
     def test_health(self):
-        result = worker.dispatch({"op": "health"})
+        with patch.object(worker, "find_chromium_executable", return_value=None):
+            result = worker.dispatch({"op": "health"})
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["scraplingVersion"], "0.5.2")
         self.assertIsInstance(result["browserAvailable"], bool)
+        self.assertFalse(result["browserLaunchTested"])
+        self.assertIn("browserHint", result)
         self.assertTrue(result["pythonVersion"].startswith("3."))
+
+    def test_browser_cache_lookup_uses_patchright_revision_without_launching(self):
+        from importlib.resources import files
+        manifest = json.loads(files("patchright").joinpath("driver", "package", "browsers.json").read_text(encoding="utf-8"))
+        revision = next(item["revision"] for item in manifest["browsers"] if item.get("name") == "chromium")
+        cache = Path(__file__).resolve().parent / ".test-browser-cache"
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, {"PLAYWRIGHT_BROWSERS_PATH": str(cache)}), patch.object(worker.Path, "is_file", return_value=True):
+            executable = worker.find_chromium_executable()
+        self.assertEqual(executable, cache / f"chromium-{revision}" / "chrome-win" / "chrome.exe")
+
+    def test_health_reports_cached_browser_without_claiming_launch(self):
+        executable = Path(__file__).resolve().parent / ".test-browser-cache" / "chromium-1248" / "chrome-win" / "chrome.exe"
+        with patch.object(worker, "find_chromium_executable", return_value=executable):
+            result = worker.dispatch({"op": "health"})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["browserAvailable"])
+        self.assertEqual(result["browserExecutable"], str(executable))
+        self.assertFalse(result["browserLaunchTested"])
 
     def test_cli_is_single_utf8_json_and_invalid_input_is_json(self):
         script = str(Path(worker.__file__).resolve())
@@ -286,7 +307,7 @@ class WorkerTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["error"]["code"], "INVALID_INPUT")
 
-    @unittest.skipUnless(os.environ.get("SCRAPLING_TEST_BROWSERS") == "1", "Opt-in real browser integration")
+    @unittest.skipUnless(os.environ.get("SCRAPLING_TEST_BROWSERS") == "1", "设置 SCRAPLING_TEST_BROWSERS=1 才运行真实浏览器集成测试")
     def test_real_browser_and_stealth_execute_javascript(self):
         for mode in ("browser", "stealth"):
             with self.subTest(mode=mode):

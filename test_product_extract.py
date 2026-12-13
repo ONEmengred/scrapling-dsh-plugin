@@ -1,4 +1,4 @@
-"""Focused regression tests for numeric product extraction and provenance."""
+"""商品数字价格与来源归属的专项回归测试。"""
 import json
 import unittest
 

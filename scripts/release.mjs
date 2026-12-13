@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,20 +11,16 @@ const archivePath = join(outputDir, `${manifest.name.replace(/^@/, '').replaceAl
 const checksumPath = join(outputDir, 'SHA256SUMS');
 
 function entriesFromManifest() {
-  const files = [];
-  for (const pattern of manifest.files ?? []) {
-    if (pattern === 'locale/*.json') {
-      for (const name of readdirSync(join(root, 'locale')).filter(name => name.endsWith('.json')).sort()) files.push(`locale/${name}`);
-    } else if (pattern.includes('*')) {
-      throw new Error(`Unsupported package manifest glob: ${pattern}`);
-    } else files.push(pattern);
+  const files = manifest.files;
+  if (!Array.isArray(files) || !files.length || files.some(name => typeof name !== 'string' || !/^[a-z0-9_-][a-z0-9_.-]*(?:\/[a-z0-9_-][a-z0-9_.-]*)*$/i.test(name))) {
+    throw new Error('文件清单必须逐项列出相对路径，不支持目录、通配符或上级跳转。');
   }
   const unique = [...new Set(files)].sort();
-  if (unique.length !== files.length) throw new Error('Manifest resolves duplicate paths.');
+  if (unique.length !== files.length) throw new Error('manifest 解析后包含重复路径。');
   for (const name of unique) {
     const path = resolve(root, name);
     const rel = relative(root, path);
-    if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || !lstatSync(path).isFile()) throw new Error(`Invalid package entry: ${name}`);
+    if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || !lstatSync(path).isFile() || relative(realpathSync(root), realpathSync(path)) !== rel) throw new Error(`无效的打包条目：${name}`);
   }
   return unique;
 }
@@ -36,7 +32,7 @@ function writeOctal(header, value, start, length) {
 
 function tarHeader(name, size) {
   const header = Buffer.alloc(512);
-  if (Buffer.byteLength(name) > 100) throw new Error(`Tar path exceeds ustar name field: ${name}`);
+  if (Buffer.byteLength(name) > 100) throw new Error(`ustar 文件名字段过长：${name}`);
   header.write(name, 0, 100, 'utf8');
   writeOctal(header, 0o644, 100, 8);
   writeOctal(header, 0, 108, 8);
@@ -68,6 +64,6 @@ const archive = gzipSync(Buffer.concat(chunks), { level: 9, mtime: 0 });
 writeFileSync(archivePath, archive);
 const digest = createHash('sha256').update(archive).digest('hex');
 writeFileSync(checksumPath, `${digest}  ${relative(outputDir, archivePath)}${String.fromCharCode(10)}`, 'utf8');
-console.log(`Created ${archivePath}`);
-console.log(`SHA-256 ${digest}`);
-console.log(`Packaged ${names.length} allowlisted files.`);
+console.log(`已创建归档：${archivePath}`);
+console.log(`SHA-256 校验值：${digest}`);
+console.log(`已打包 ${names.length} 个白名单文件。`);

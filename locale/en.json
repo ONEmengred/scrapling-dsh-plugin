@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Scrapling web scraping",
-    "description": "Use scrapling_health to check setup, then scrapling_fetch to fetch public web pages with HTTP or a JavaScript browser. CSS/XPath can extract text, HTML, or Markdown; JSON mode parses a JSON response body directly. Install Scrapling requirements in Python 3.10+; browser modes require Chromium. Results are bounded and marked when truncated. Respect site terms and robots rules; no authentication or access-control bypass."
+    "title": "Scrapling 网页抓取",
+    "description": "先调用 scrapling_health 检查配置的 Python、Scrapling、浏览器与可选本地 OCR 依赖，再调用 scrapling_fetch 获取公开网页。使用 scrapling_douyin_images 可下载与抖音作品 ID 匹配的图集或封面，优先选取原图，并在本地识别中文和英文。支持 CSS/XPath、文本、HTML、Markdown 或 JSON 输出。浏览器模式需要 Chromium。工具会标记截断和页面障碍。请遵守网站条款，不登录、不绕过验证码或访问控制。"
   }
 }
