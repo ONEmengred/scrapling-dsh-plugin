@@ -1,19 +1,22 @@
 {
   "name": "@local/scrapling-dsh",
-  "version": "0.3.0",
+  "version": "0.5.5",
   "private": true,
-  "description": "用于 DeepSeek Harness 的 Scrapling 网页抓取与抖音图片 OCR 工具。",
+  "description": "用于 DeepSeek Harness 的 Scrapling 网页抓取、研招网专业搜索、高校招生材料解析、扫描 PDF 与抖音图片本地 OCR 工具。",
   "type": "module",
   "exports": { ".": "./index.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
   "scripts": {
-    "test": "node test_index.mjs && python -B -m unittest -q test_worker.py test_platform_extract.py test_product_extract.py test_douyin_images.py",
+    "test": "node test_index.mjs && python -B -m unittest -q test_worker.py test_platform_extract.py test_product_extract.py test_douyin_images.py test_admissions.py",
     "check": "node --check index.js && node --check test_index.mjs && node --check scripts/release.mjs && python -B scripts/check.py",
     "release:prepare": "python -B scripts/check.py && node scripts/release.mjs"
   },
   "files": [
     "package.json", "index.js", "worker.py", "platform_extract.py", "product_extract.py", "douyin_images.py", "requirements.txt", "requirements-ocr.txt",
     "cordis.patch.yml", "locale/zh.json", "locale/en.json", "icon.svg", "README.md", "CHANGELOG.md",
-    "docs/platform-verification.md", "docs/releasing.md", "docs/release-notes-0.3.0.md",
+    "admissions.py", "admissions_national.py", "admissions_documents.py", "admissions_extract.py", "admissions_deps.py", "test_admissions.py",
+    "vendor/defusedxml-0.7.1-py2.py3-none-any.whl", "vendor/et_xmlfile-2.0.0-py3-none-any.whl",
+    "vendor/openpyxl-3.1.5-py2.py3-none-any.whl", "vendor/pypdf-7.3.1-py3-none-any.whl", "vendor/xlrd-2.0.2-py2.py3-none-any.whl",
+    "docs/platform-verification.md", "docs/releasing.md", "docs/release-notes-0.4.0.md", "docs/release-notes-0.4.1.md", "docs/release-notes-0.5.0.md", "docs/release-notes-0.5.1.md", "docs/release-notes-0.5.2.md", "docs/release-notes-0.5.3.md", "docs/release-notes-0.5.4.md", "docs/release-notes-0.5.5.md",
     "test_worker.py", "test_platform_extract.py", "test_product_extract.py", "test_douyin_images.py", "test_index.mjs",
     "scripts/check.py", "scripts/release.mjs"
   ],

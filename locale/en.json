@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Scrapling 网页抓取",
-    "description": "先调用 scrapling_health 检查配置的 Python、Scrapling、浏览器与可选本地 OCR 依赖，再调用 scrapling_fetch 获取公开网页。使用 scrapling_douyin_images 可下载与抖音作品 ID 匹配的图集或封面，优先选取原图，并在本地识别中文和英文。支持 CSS/XPath、文本、HTML、Markdown 或 JSON 输出。浏览器模式需要 Chromium。工具会标记截断和页面障碍。请遵守网站条款，不登录、不绕过验证码或访问控制。"
+    "title": "Scrapling 网页抓取与研招查询",
+    "description": "先调用 scrapling_health 检查配置的 Python、Scrapling、浏览器与可选本地 OCR 依赖，再调用 scrapling_fetch 获取公开网页。使用 scrapling_admissions 查询高校与研招网的公开简章、历年复试线、脱敏拟录取成绩和专业考试科目，可在研招网全国目录按专业搜索或切换高校公开院系，支持 PDF 文字层、扫描页本地 OCR 和 Excel 附件。使用 scrapling_douyin_images 可下载与抖音作品 ID 匹配的图集或封面，优先选取原图，并在本地识别中文和英文。支持 CSS/XPath、文本、HTML、Markdown 或 JSON 输出。浏览器模式需要 Chromium。工具会标记截断和页面障碍。请遵守网站条款，不登录、不绕过验证码或访问控制。"
   }
 }

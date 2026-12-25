@@ -5,7 +5,7 @@
 ## 本地准备
 
 1. 使用隔离的仓库副本，核实分支、工作区、标签，并确认 `origin` 精确指向指定 Scrapling 仓库。只纳入 Scrapling 发布文件。
-2. 按 SemVer 更新 `package.json`，同步更新日志、验证记录和 `docs/release-notes-0.3.0.md`，然后审阅完整差异。
+2. 按 SemVer 更新 `package.json`，同步更新日志、验证记录和 `docs/release-notes-<version>.md`，然后审阅完整差异。
 3. 让 `python` 指向配置的解释器，通过包管理器依次执行 `package.json` 声明的 `test`、`check` 和 `release:prepare` 脚本，例如 `pnpm run test`、`pnpm run check` 和 `pnpm run release:prepare`。本地使用的解释器选择脚本不随包分发。可用 `SCRAPLING_TEST_BROWSERS=1` 启用本地 Chromium 夹具。实际 OCR 验证需加载可选依赖并设 `SCRAPLING_TEST_OCR=1`。本地夹具不能证明平台可访问。
 4. `release:prepare` 依据 `package.json` 精确白名单生成归档。检查 `.tgz` 成员、包内版本、Host 入口、Python 模块、patch、locale、图标、文档和测试；用归档检查器逐字节比对源文件并校验 `SHA256SUMS`。包内不得包含工作区规则、VCS 文件、凭据、缓存、日志、转录、环境文件、虚拟环境或无关文件。
 5. 审核后将归档和校验文件保留在本地 `dist/`，仅上传明确指定的版本产物。

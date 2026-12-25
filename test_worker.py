@@ -248,8 +248,9 @@ class WorkerTests(unittest.TestCase):
         options = worker.validate({"url": self.base, "mode": "browser", "timeoutMs": 2500, "waitMs": 60, "headers": {"X-Fixture": "x"}, "proxy": "http://localhost:1234", "verifyTls": False, "waitSelector": "#js", "networkIdle": True})
         with patch.object(Fetcher, "get") as fetch:
             worker.fetch_response({**options, "mode": "http", "waitMs": 0, "waitSelector": None, "networkIdle": False})
-            self.assertEqual(fetch.call_args.kwargs["timeout"], 2.5)
-            self.assertEqual(fetch.call_args.kwargs["retries"], 1)
+            self.assertAlmostEqual(fetch.call_args.kwargs["timeout"], 2.5 / 3)
+            self.assertEqual(fetch.call_args.kwargs["retries"], 3)
+            self.assertEqual(fetch.call_args.kwargs["retry_delay"], 1)
             self.assertFalse(fetch.call_args.kwargs["verify"])
         for mode in ("browser", "stealth"):
             with self.subTest(mode=mode), patch.object(StealthyFetcher, "fetch") as fetch:
@@ -269,7 +270,7 @@ class WorkerTests(unittest.TestCase):
         with patch.object(worker, "find_chromium_executable", return_value=None):
             result = worker.dispatch({"op": "health"})
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["scraplingVersion"], "0.5.2")
+        self.assertEqual(result["scraplingVersion"], "0.5.4")
         self.assertIsInstance(result["browserAvailable"], bool)
         self.assertFalse(result["browserLaunchTested"])
         self.assertIn("browserHint", result)

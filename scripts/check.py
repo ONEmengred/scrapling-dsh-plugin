@@ -6,9 +6,13 @@ import hashlib
 import json
 import re
 import tarfile
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from admissions_deps import WHEELS, verify
+
 PACKAGE = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 
 
@@ -20,7 +24,11 @@ def package_files() -> list[Path]:
         "package.json", "index.js", "worker.py", "platform_extract.py", "product_extract.py", "douyin_images.py",
         "requirements.txt", "requirements-ocr.txt", "cordis.patch.yml", "locale/zh.json", "locale/en.json", "icon.svg",
         "README.md", "CHANGELOG.md", "docs/platform-verification.md", "docs/releasing.md",
+        "docs/release-notes-0.4.0.md", "docs/release-notes-0.4.1.md", "docs/release-notes-0.5.0.md", "docs/release-notes-0.5.1.md",
+        "docs/release-notes-0.5.2.md", "docs/release-notes-0.5.3.md", "docs/release-notes-0.5.4.md",
         f"docs/release-notes-{PACKAGE['version']}.md", "test_worker.py", "test_platform_extract.py",
+        "admissions.py", "admissions_national.py", "admissions_deps.py", "admissions_documents.py", "admissions_extract.py", "test_admissions.py",
+        *("vendor/" + name for name in WHEELS),
         "test_product_extract.py", "test_douyin_images.py", "test_index.mjs", "scripts/check.py", "scripts/release.mjs",
     }
     if len(entries) != len(required) or set(entries) != required:
@@ -69,6 +77,7 @@ def main() -> int:
             text = path.read_text(encoding="utf-8").casefold().replace(chr(92), "/")
             if re.search(r"\b[a-z]:/+[^/\s\"']+/", text) or ("/" + "users/") in text:
                 raise SystemExit(f"打包文本包含工作区专属绝对路径：{rel}")
+    verify(ROOT / 'vendor')
     for language in ("zh", "en"):
         locale = json.loads((ROOT / "locale" / f"{language}.json").read_text(encoding="utf-8"))
         meta = locale.get("meta", {})

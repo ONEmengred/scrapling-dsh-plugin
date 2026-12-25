@@ -1,6 +1,6 @@
 """每个进程处理一次 UTF-8 JSON 请求并返回单个 JSON 对象。
 
-延迟导入 Scrapling 0.5.2，以便健康检查诊断依赖缺失。
+延迟导入 Scrapling（当前固定 0.5.4），以便健康检查诊断依赖缺失。
 maxChars 限制提取内容与标题的序列化总长，元数据单独有界。
 JSON 截断保留键和类型，按顺序裁剪条目或字符串。
 """
@@ -182,7 +182,8 @@ def find_chromium_executable():
 
 def health():
     from douyin_images import ocr_health
-    result = {"ok": True, "pythonVersion": platform.python_version(), "scraplingVersion": None, "browserAvailable": False, "browserExecutable": None, "browserDirectory": os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or None, "browserLaunchTested": False, "ocr": ocr_health()}
+    from admissions_documents import health as admissions_health
+    result = {"admissions": admissions_health(), "ok": True, "pythonVersion": platform.python_version(), "scraplingVersion": None, "browserAvailable": False, "browserExecutable": None, "browserDirectory": os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or None, "browserLaunchTested": False, "ocr": ocr_health()}
     try:
         result["scraplingVersion"] = importlib.metadata.version("scrapling")
         from scrapling.fetchers import Fetcher, StealthyFetcher  # noqa: F401 - 解析延迟导入并检查抓取依赖
@@ -201,8 +202,11 @@ def health():
 def fetch_response(request):
     from scrapling.fetchers import Fetcher, StealthyFetcher
     if request["mode"] == "http":
-        return Fetcher.get(request["url"], timeout=request["timeoutMs"] / 1000, retries=1, headers=request.get("headers", {}), proxy=request.get("proxy"), verify=request.get("verifyTls", True))
-    # Scrapling 0.5.2 的 browser 和 stealth 均使用 StealthyFetcher。
+        # 本机出口偶发 TLS/连接重置：在调用总时限内最多尝试 3 次，单次超时按总时限三等分。
+        attempts = 3
+        attempt_timeout = max(0.5, request["timeoutMs"] / 1000 / attempts)
+        return Fetcher.get(request["url"], timeout=attempt_timeout, retries=attempts, retry_delay=1, headers=request.get("headers", {}), proxy=request.get("proxy"), verify=request.get("verifyTls", True))
+    # Scrapling 0.5.4 的 browser 和 stealth 均使用 StealthyFetcher。
     # 不启用验证破解。
     return StealthyFetcher.fetch(request["url"], headless=True, timeout=request["timeoutMs"], wait=request["waitMs"], wait_selector=request.get("waitSelector"), network_idle=request.get("networkIdle", False), extra_headers=request.get("headers", {}), proxy=request.get("proxy"), google_search=False, solve_cloudflare=False, additional_args={"ignore_https_errors": not request.get("verifyTls", True)})
 
@@ -315,7 +319,7 @@ def extract(response, request):
             if request.get("css"):
                 nodes = response.css(request["css"])
             elif request.get("xpath"):
-                # Scrapling 0.5.2 不能直接包装 XPath 标量；节点集使用公开 API，
+                # Scrapling 0.5.4 不能直接包装 XPath 标量；节点集使用公开 API，
                 # string/count/boolean 标量通过它已有的 lxml 树读取。
                 raw_nodes = response._root.xpath(request["xpath"])
                 nodes = response.xpath(request["xpath"]) if isinstance(raw_nodes, list) else [raw_nodes]
@@ -365,8 +369,12 @@ def extract(response, request):
 
 
 def dispatch(request):
-    fields = {"url": safe_url(request.get("url"))} if isinstance(request, dict) else {}
+    admission_request = isinstance(request, dict) and request.get('op') == 'admissions'
+    fields = {"url": safe_url(request.get("url"))} if isinstance(request, dict) and not admission_request else {}
     try:
+        if admission_request:
+            from admissions import run
+            return run(request)
         options = validate(request)
         if options["op"] == "health":
             return health()

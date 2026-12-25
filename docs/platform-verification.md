@@ -113,7 +113,21 @@
 
 本次未在 DSH 安装 0.3.0。现有原生 `scrapling_health` 以 `{}` 调用，返回 `ok: true`、Python 3.12.14、Scrapling 0.5.2、`browserAvailable: true`，缺少新版的 `ocr` 与 `browserLaunchTested` 字段。工具列表中没有 `scrapling_douyin_images`。本地 Patchright 探测在创建 Windows 命名管道时遇到 `PermissionError: [WinError 5]`，未验证浏览器启动。没有用本版原生工具请求公开作品，未验证线上图片下载、七平台内容、图标、详情、主题或两种语言环境的实际显示。
 
-## 结果模型与解释
+## 0.5.4 原生 DSH 结果（2026-12-21，Asia/Shanghai）
+
+安装用 `plugin_manager install_bundle` 指向 `dist/local-scrapling-dsh-0.5.4.tgz`，返回 `application: applied`、`version: 0.5.4`、`warnings: []`。
+
+| 查询 | 参数 | 结果 |
+| --- | --- | --- |
+| 专业目录·计算机技术 | `kind=catalog`、`mode=browser`、`waitMs=3000`、`maxItems=15`、`maxChars=7000` | `ok: true`、`status: 200`、`matchedCount: 1`、`extract: {state: cards, candidates: 1, matched: 1}` |
+| 专业目录·计算机科学与技术 | 同上 | `ok: true`、`matchedCount: 2`、`extract: {state: cards, candidates: 2, matched: 2}` |
+
+- 计算机技术：`year 2027`、`085404`、专业学位、专业学位类别 `0854` 电子信息，`category` 为空，符合专业学位卡片只列类别的公开结构。
+- 计算机科学与技术：`077500`（学术学位、理学、一级学科 0775）与 `081200`（学术学位、工学、一级学科 0812），`year` 均为 2027。
+- 这两次查询在此前版本都返回 `NO_MATCH`。根因是页脚备案号“京公网安备11010202009747号”中的 14 位数字被身份守卫误判，导致结果行被整体丢弃；修复见[0.5.4 说明](release-notes-0.5.4.md)。
+- 每次只提交一次搜索，未出现登录、验证、联想项点击或多页抓取；结果仅为研招网公开专业目录条目，不含考生信息。
+
+
 
 - 普通 `scrapling_fetch` 对受支持平台的无选择器文本或 Markdown 请求分析已返回的 DOM 与嵌入 JSON。目标正文或说明须能归属到请求的文章、帖子或作品。显式选择器和 HTML 使用通用 `items` 输出，JSON 模式解析响应正文。
 
@@ -122,3 +136,11 @@
 - `platform.state: "content"` 是唯一的内容成功状态。`metadata_only`、`login_required`、`challenge`、`access_denied`、`unavailable`、`shell_only` 和 `empty` 都不算内容成功。网络超时或抓取失败可能没有状态或平台状态。
 - 对图片工具，`platform.state: "content"` 只说明页面中找到了匹配作品的图项。完整处理还要求 `ok: true` 和 `pipelineState: "completed"`。检查逐图 `urlSource`、`filePath`、`sha256` 和 `ocr.state` 能区分来源、下载与识别结果。`no_text` 表示该图未检出文字。
 - 离线测试验证解析器行为和回归安全，不证明公开平台响应。
+
+## 0.5.5 验证记录（2026-12-25，Asia/Shanghai）
+
+- 环境：Python 3.12.14、Scrapling 0.5.4（本地插件虚拟环境与官方 MCP 虚拟环境版本一致）、markdownify 1.2.4、curl_cffi 0.17.1、patchright 1.64.4、pypdfium2 5.15.2、rapidocr-onnxruntime 1.4.4、onnxruntime 1.23.2。
+- 回归：`node test_index.mjs` 通过；Python 146 项测试通过（2 项按环境变量跳过）。
+- 兼容性：升级前在临时虚拟环境运行同一测试套件，除版本号硬编码断言外全部通过；正式环境升级后版本断言同步更新并通过。
+- 重试：`Fetcher.get` 抓取 `https://example.com/` 每档 6 次，`retries=0` 2/6、`retries=1` 4/6、`retries=3` 6/6；失败均为 `curl: (35)/(56) Recv failure: Connection was reset`。真实站点（北京大学招生网、清华大学官网）各 3/3 成功。
+- 说明：本记录为离线回归与网络实测，不代表所有平台内容已验证；抖音图集实测仍受页面是否公开返回目标作品字段限制。

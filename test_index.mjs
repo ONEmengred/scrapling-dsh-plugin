@@ -167,7 +167,7 @@ for (const trigger of ['output', 'stdin']) {
     effect(run) { dispose = run(); },
   };
   apply(ctx, config, f.spawn);
-  assert.equal(registrations.size, 3);
+  assert.equal(registrations.size, 4);
   const pending = registrations.get('scrapling_health').execute({}, {});
   const invalid = await registrations.get('scrapling_douyin_images').execute({ url: request.url, outputDirectory: 'relative' }, {});
   assert.equal(invalid.error.code, 'INVALID_OUTPUT_DIRECTORY');
@@ -189,12 +189,34 @@ for (const trigger of ['output', 'stdin']) {
   assert.notEqual(interruptedId, sent.runId);
   assert.equal((await tool.execute({ ...args, maxImages: 31 }, {})).error.code, 'INVALID_ARGUMENT');
   assert.equal(f.workers.length, 4);
+  const admissions = registrations.get('scrapling_admissions');
+  assert.deepEqual(admissions.parameters.required, ['url']);
+  assert.equal(admissions.parameters.additionalProperties, false);
+  assert.deepEqual(admissions.parameters.properties.kind.enum, ['auto', 'catalog', 'brochure', 'cutoffs', 'roster']);
+  assert.equal(admissions.parameters.properties.year.minimum, 0);
+  for (const field of ['major', 'direction', 'department', 'keyword']) {
+    assert.ok(admissions.parameters.properties[field].description.includes('填 *'));
+  }
+  const lookup = { url: 'https://example.edu.cn/list', kind: 'catalog', year: 2026, major: '081200', direction: '算法', department: '003', mode: 'browser' };
+  assert.deepEqual(admissions.parameters.properties.pdfOcr.enum, ['auto', 'off', 'force']);
+  assert.equal(admissions.parameters.properties.maxOcrPages.maximum, 12);
+  for (const bad of [{ maxOcrPages: 13 }, { maxOcrPages: -1 }, { maxAttachments: 5 }, { maxChars: 499 }, { waitMs: 10001 }, { offset: -1 }, { maxItems: 201 }]) {
+    assert.equal((await admissions.execute({ ...lookup, ...bad }, {})).error.code, 'INVALID_ARGUMENT');
+  }
+  assert.equal(f.workers.length, 4);
+  const query = admissions.execute(lookup, {});
+  assert.deepEqual(JSON.parse(f.workers[4].input), { ...lookup, op: 'admissions', timeoutMs: 30000, waitMs: 0, maxItems: 50, maxAttachments: 2, pdfOcr: 'auto', maxOcrPages: 6, offset: 0, maxChars: 20000 });
+  f.workers[4].result({ ok: true, items: [{ majorCode: '081200' }] });
+  assert.deepEqual((await query).items, [{ majorCode: '081200' }]);
+  const activeQuery = admissions.execute(lookup, {});
   assert.throws(dispose, AggregateError);
+  assert.equal((await activeQuery).error.code, 'ABORTED');
   const interrupted = await cancelled;
   assert.equal(interrupted.error.code, 'ABORTED');
   assert.equal(interrupted.recovery.runId, interruptedId);
   assert.equal(interrupted.recovery.manifestPath, undefined);
-  assert.equal(disposed.length, 3);
+  assert.equal(disposed.length, 4);
+  assert.ok(disposed.includes('scrapling_admissions'));
   assert.equal(registrations.size, 0);
   assert.equal((await pending).error.code, 'ABORTED');
 }
